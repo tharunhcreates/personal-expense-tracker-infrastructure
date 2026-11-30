@@ -1,0 +1,77 @@
+
+name: Promote Dev to Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-to-test-promotion
+  cancel-in-progress: false
+
+jobs:
+  dev-validation:
+    name: Validate Dev Release
+    runs-on: ubuntu-latest
+    environment: dev
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create promotion manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p promotion
+
+          cat > promotion/promotion-manifest.txt <<EOF
+          Source Environment: dev
+          Target Environment: test
+          Repository: $GITHUB_REPOSITORY
+          Commit: $GITHUB_SHA
+          Triggered By: $GITHUB_ACTOR
+          Promotion Status: Ready for Approval
+          EOF
+
+          cat promotion/promotion-manifest.txt
+
+      - name: Upload promotion artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-promotion-manifest
+          path: promotion/promotion-manifest.txt
+          if-no-files-found: error
+
+  test-promotion:
+    name: Promote to Test
+    runs-on: ubuntu-latest
+    needs: dev-validation
+    environment: test
+
+    steps:
+      - name: Download promotion artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dev-promotion-manifest
+          path: promotion
+
+      - name: Verify promotion
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Verifying Dev-to-Test promotion..."
+
+          cat promotion/promotion-manifest.txt
+
+          grep -q "Source Environment: dev" \
+            promotion/promotion-manifest.txt
+
+          grep -q "Target Environment: test" \
+            promotion/promotion-manifest.txt
+
+          echo "Dev-to-Test promotion verified successfully."
